@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>QR Generator — สร้าง QR จากลิงก์</title>
+  <style>
+    :root{--bg:#f7fafc;--card:#fff;--accent:#2563eb}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#eef2ff, #f8fafc);padding:24px}
+    .card{width:100%;max-width:760px;background:var(--card);border-radius:12px;box-shadow:0 6px 30px rgba(16,24,40,0.08);padding:20px}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:#475569}
+    .row{display:flex;gap:12px}
+    .col{flex:1}
+    input[type=text],select{width:100%;padding:10px;border:1px solid #e6eef8;border-radius:8px;font-size:14px}
+    button{background:var(--accent);color:#fff;border:none;padding:10px 14px;border-radius:8px;font-weight:600;cursor:pointer}
+    button.secondary{background:#374151}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    .preview{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px;border:1px dashed #e6eef8;border-radius:10px}
+    .meta{display:flex;gap:8px;align-items:center}
+    .tiny{font-size:12px;color:#64748b}
+    .actions{display:flex;gap:8px}
+    .footer{margin-top:14px;font-size:13px;color:#68707a}
+    @media(max-width:640px){.row{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>QR Generator — สร้าง QR จากลิงก์</h1>
+    <p class="lead">ใส่ URL หรือข้อความ แล้วกด <strong>Generate</strong> เพื่อสร้าง QR code แบบ client-side (ไม่ส่งข้อมูลขึ้นเซิร์ฟเวอร์)</p>
+
+    <div class="row">
+      <div class="col">
+        <label class="tiny">URL / ข้อความ</label>
+        <input id="text" type="text" placeholder="https://example.com หรือ ข้อความใดก็ได้" value="https://example.com" />
+
+        <div style="height:12px"></div>
+
+        <div class="controls">
+          <div style="flex:1">
+            <label class="tiny">ขนาด (px)</label>
+            <select id="size">
+              <option value="256">256</option>
+              <option value="320" selected>320</option>
+              <option value="480">480</option>
+              <option value="640">640</option>
+            </select>
+          </div>
+
+          <div style="width:140px">
+            <label class="tiny">Error correction</label>
+            <select id="ec">
+              <option value="L">L (ต่ำ)</option>
+              <option value="M" selected>M (ปานกลาง)</option>
+              <option value="Q">Q (สูง)</option>
+              <option value="H">H (สูงสุด)</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="gen">Generate</button>
+          <button id="clear" class="secondary">ล้าง</button>
+        </div>
+
+        <div class="footer">หมายเหตุ: การสร้าง QR ทำงานทั้งหมดบนเบราว์เซอร์ — ข้อมูลของคุณจะไม่ถูกส่งออกไปยังเซิร์ฟเวอร์</div>
+      </div>
+
+      <div style="width:320px">
+        <label class="tiny">Preview</label>
+        <div class="preview">
+          <div id="qrcode">(ยังไม่มี)</div>
+          <img id="qrimg" alt="qr preview" style="display:none;max-width:100%;height:auto;border-radius:6px;" />
+
+          <div class="meta">
+            <span class="tiny">ขนาด:</span> <span id="meta-size" class="tiny" style="min-width:36px">-</span>
+            <span style="flex:1"></span>
+          </div>
+
+          <div class="actions">
+            <button id="download" disabled>ดาวน์โหลด PNG</button>
+            <button id="open" class="secondary" disabled>เปิดแท็บใหม่</button>
+            <button id="copy" class="secondary" disabled>คัดลอกเป็นลิงก์</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR library: using qrcode npm bundle from jsDelivr -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+  <script>
+    const textEl = document.getElementById('text');
+    const sizeEl = document.getElementById('size');
+    const ecEl = document.getElementById('ec');
+    const genBtn = document.getElementById('gen');
+    const clearBtn = document.getElementById('clear');
+    const qrd = document.getElementById('qrcode');
+    const qrimg = document.getElementById('qrimg');
+    const downloadBtn = document.getElementById('download');
+    const openBtn = document.getElementById('open');
+    const copyBtn = document.getElementById('copy');
+    const metaSize = document.getElementById('meta-size');
+
+    let lastDataURL = null;
+
+    async function generate(){
+      const text = textEl.value.trim();
+      if(!text){ alert('กรุณาใส่ URL หรือข้อความ'); return }
+
+      const width = Number(sizeEl.value) || 320;
+      const ec = ecEl.value || 'M';
+
+      // show loading state
+      genBtn.disabled = true; genBtn.textContent = 'Generating...';
+
+      try{
+        // QRCode.toDataURL returns a promise with data URL (PNG)
+        const dataUrl = await QRCode.toDataURL(text, {
+          errorCorrectionLevel: ec,
+          width: width,
+          margin: 1
+        });
+
+        lastDataURL = dataUrl;
+        qrimg.src = dataUrl;
+        qrimg.style.display = 'block';
+        qrd.style.display = 'none';
+
+        downloadBtn.disabled = false;
+        openBtn.disabled = false;
+        copyBtn.disabled = false;
+
+        metaSize.textContent = width + '×' + width;
+      } catch(err){
+        console.error(err);
+        alert('เกิดข้อผิดพลาดขณะสร้าง QR: ' + (err && err.message ? err.message : err));
+      } finally{
+        genBtn.disabled = false; genBtn.textContent = 'Generate';
+      }
+    }
+
+    genBtn.addEventListener('click', generate);
+
+    clearBtn.addEventListener('click', ()=>{
+      textEl.value = '';
+      qrimg.style.display = 'none';
+      qrd.style.display = 'block';
+      qrd.textContent = '(ยังไม่มี)';
+      downloadBtn.disabled = true;
+      openBtn.disabled = true;
+      copyBtn.disabled = true;
+      metaSize.textContent = '-';
+      lastDataURL = null;
+    });
+
+    downloadBtn.addEventListener('click', ()=>{
+      if(!lastDataURL) return;
+      const a = document.createElement('a');
+      a.href = lastDataURL;
+      a.download = 'qr.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
+    openBtn.addEventListener('click', ()=>{
+      if(!lastDataURL) return;
+      const w = window.open('about:blank');
+      w.document.write('<img src="'+lastDataURL+'" alt="QR"/>');
+    });
+
+    copyBtn.addEventListener('click', async ()=>{
+      if(!lastDataURL) return;
+      try{
+        await navigator.clipboard.writeText(textEl.value.trim());
+        copyBtn.textContent = 'คัดลอกแล้ว ✓';
+        setTimeout(()=>copyBtn.textContent = 'คัดลอกเป็นลิงก์',1500);
+      }catch(e){
+        alert('ไม่สามารถคัดลอกอัตโนมัติได้ — กรุณาเลือกและคัดลอกด้วยตนเอง');
+      }
+    });
+
+    // allow pressing Enter to generate
+    textEl.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') generate(); });
+  </script>
+</body>
+</html>
